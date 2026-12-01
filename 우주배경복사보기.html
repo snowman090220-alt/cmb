@@ -1,0 +1,1692 @@
+<!doctype html>
+<!-- 원본: src/index.src.html. tools/build.py 로 index.html 생성 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빛보다 조금 느리게: 우주배경복사를 눈으로 보기</title>
+<!-- 글꼴만 외부에서 받는다. 오프라인이면 시스템 글꼴을 쓰고, 화면 표시를 막지 않는다. -->
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root {
+    color-scheme: dark;
+    --line: rgba(255,255,255,.14); --panel: rgba(0,0,0,.72);
+    --text: rgba(255,255,255,.9); --dim: rgba(255,255,255,.62);
+    --side: 340px;
+  }
+  * { box-sizing: border-box }
+  html, body { height: 100%; margin: 0; background: #000; color: var(--text); overflow: hidden }
+  body, button, input {
+    font: 14px/1.4 "Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  #sky { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; background: #000; cursor: grab; touch-action: none }
+  #sky.map { cursor: default }
+  #overlay { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none }
+  #sky.dragging { cursor: grabbing }
+  #hud { position: fixed; left: 16px; top: 58px; color: var(--text); pointer-events: none; background: rgba(0,0,0,.6); border-radius: 6px; padding: 2px 8px; margin-left: -8px }
+  #noGl { position: fixed; left: 16px; top: 100px }
+
+  .panel { background: var(--panel); backdrop-filter: blur(10px); border: 0 solid var(--line) }
+  header { position: fixed; left: 0; right: var(--side); transition: right .3s }
+  header.panel { top: 0; height: 48px; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom-width: 1px }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+  aside.panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); padding: 12px 16px 56px; border-left-width: 1px; transition: transform .3s; display: flex; flex-direction: column }
+  aside.panel { background: rgba(0,0,0,.94); backdrop-filter: none }
+  header, #controls, aside.panel, #sideToggle { transition: opacity .3s, right .3s, transform .3s, visibility .3s }
+  .ui-hidden :is(header, #controls, aside.panel, #sideToggle) { opacity: 0; visibility: hidden }
+  #help { max-width: 640px; max-height: 86vh; overflow: auto; background: #0c0c0c; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px }
+  #help::backdrop { background: rgba(0,0,0,.6) }
+  #help h2 { font-size: 17px; margin: 0 0 8px }
+  #help h3 { font-size: 14px; margin: 18px 0 6px }
+  #help ul { margin: 0; padding-left: 18px }
+  #help li { margin: 4px 0; color: rgba(255,255,255,.8); word-break: keep-all }
+  #help a { color: inherit }
+  kbd { font: inherit; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; padding: 0 6px }
+  #helpClose { float: right }
+  aside p { color: var(--dim); margin: 0 }
+  aside .fill { flex: 1; overflow: auto; scrollbar-width: thin; margin-right: -10px; padding-right: 14px }
+  #sideToggle { position: fixed; right: 16px; bottom: 12px; z-index: 2 }
+  #quest { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 12px; margin-bottom: 8px; flex: none }
+  #questCount { color: var(--dim); font-size: 12px }
+  aside #questText { color: var(--text); font-size: 15px; line-height: 1.5; margin: 4px 0 10px; word-break: keep-all; min-height: 4.5em }
+  #quest .nav { display: flex; justify-content: space-between }
+  details { border-bottom: 1px solid var(--line) }
+  summary { cursor: pointer; padding: 10px 0; font-weight: 600 }
+  aside .cap { font-size: 12px; margin: 0 0 6px }
+  .plot { position: relative }
+  #spectrum { width: 100%; height: 230px; display: block; cursor: crosshair; touch-action: none }
+  #specTip { position: absolute; top: 14px; background: rgba(0,0,0,.85); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; pointer-events: none; white-space: nowrap }
+  #specTip i, .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px }
+  aside .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; margin: 4px 0 10px }
+  .legend i.vis { border-radius: 2px; background: linear-gradient(90deg, #6a3dc8, #3d6bd8, #3db56a, #d8cf4a, #c83d3d) }
+  .legend u { display: inline-block; width: 18px; border-top: 2px solid #ccc; vertical-align: 4px; margin-right: 5px }
+  .legend u.dash { border-top-style: dashed; border-top-width: 1px }
+  dl { display: grid; grid-template-columns: auto auto; gap: 4px 12px; margin: 0 0 10px; font-size: 13px }
+  dt { color: var(--dim) }
+  dd { margin: 0; text-align: right; overflow-wrap: anywhere }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px }
+  th, td { text-align: right; padding: 3px 0 3px 4px; font-weight: 400; white-space: nowrap }
+  th { color: var(--dim); border-bottom: 1px solid var(--line) }
+  th:first-child, td:first-child { text-align: left; padding-left: 0 }
+  #aberr { width: 100%; height: 156px; display: block }
+  .pair { display: flex; font-size: 12px; color: var(--dim); text-align: center; margin: 2px 0 6px }
+  .pair span { flex: 1 }
+  .gauge { margin: 4px 0 10px }
+  .gauge .track { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,.16) }
+  .gauge i { position: absolute; top: 0; width: 1px; height: 8px; background: rgba(255,255,255,.55) }
+  .gauge i.sun { top: -4px; height: 16px }
+  .gauge b { position: absolute; top: -3px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; border: 2px solid #000 }
+  .gauge .names { position: relative; height: 20px; font-size: 12px; color: var(--dim) }
+  .gauge .names span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap }
+  .form { display: grid; grid-template-columns: 1fr 120px; gap: 6px 10px; align-items: center; font-size: 13px; margin-bottom: 6px }
+  .form label { color: var(--dim) }
+  .form input { width: 100%; text-align: right; min-width: 0 }
+  .form input.given { border-color: rgba(255,255,255,.6) }
+  aside .msg { color: #ffd24a }
+  .msg:empty { display: none }
+  small { color: var(--dim) }
+  .side-closed { --side: 0px }
+  .side-closed aside.panel { width: 340px; transform: translateX(100%); visibility: hidden; transition: transform .3s, visibility 0s .3s }
+
+  #bottom { position: fixed; left: 0; right: var(--side); bottom: 0; transition: right .3s }
+  #controls, #summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 16px; border-top-width: 1px }
+  .side-closed #summary { padding-right: 120px }
+  .grp { display: flex; align-items: center; gap: 8px; white-space: nowrap }
+  .grp > span { color: var(--dim) }
+  .gamma { flex: 1 1 640px; min-width: 0; flex-wrap: wrap; position: relative }
+  #gammaSlider { flex: 1; min-width: 120px; accent-color: #ccc }
+  #gammaInput { width: 88px; text-align: right }
+  #gammaHint { position: absolute; right: 0; bottom: 100%; margin-bottom: 4px; padding: 2px 8px; background: #000; border-radius: 4px; color: var(--text) }
+  #gammaHint:empty { display: none }
+
+  button, input[type=text] { color: var(--text); background: rgba(255,255,255,.08); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px }
+  button { cursor: pointer }
+  button:hover:enabled { background: rgba(255,255,255,.16) }
+  :focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: 2px }
+  button:disabled { opacity: .4; cursor: default }
+  .grp label { cursor: pointer }
+  input[type=checkbox] { accent-color: #ccc; vertical-align: -2px }
+  .seg { display: flex }
+  .seg button { border-radius: 0; margin-left: -1px }
+  .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0 }
+  .seg button:last-child { border-radius: 0 6px 6px 0 }
+  .seg [aria-pressed=true] { background: rgba(255,255,255,.24) }
+
+  #summary { background: rgba(0,0,0,.65) }
+  .glare { color: #ffd24a }
+  .danger { color: #ff6b5e }
+  #warning { position: fixed; top: 58px; left: calc((100% - var(--side)) / 2); transform: translateX(-50%); background: rgba(0,0,0,.8); border: 1px solid currentColor; border-radius: 6px; padding: 4px 12px; pointer-events: none; white-space: nowrap }
+  #warning[hidden] { display: none }
+  #summary b { font-weight: 600 }
+  @media (max-width: 1000px) { #warning { top: 94px; white-space: normal; width: max-content; max-width: calc(100% - var(--side) - 32px) } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-label="하늘"></canvas>
+<canvas id="overlay" aria-hidden="true"></canvas>
+<div id="hud"><span id="eyeNote"><span id="thetaNote">화면 중심 θ′ = <span id="outTheta">0.0°</span> · </span>시야 <span id="outFov">100°</span><span id="teleNote" hidden> · 망원 확대 중(맨눈 시야 아님)</span></span><span id="mapNote" hidden>360° 지도 · 가운데가 진행 방향, 양 끝이 뒤쪽</span><span id="tauNote" hidden> · 1g 가속, 탑승자 시간 τ = <span id="outTau"></span>년</span><span id="emptyNote" hidden> · 켜진 성분이 없어요</span></div>
+<div id="warning" role="status" hidden></div>
+<p id="noGl" hidden>이 브라우저에서는 하늘을 그릴 수 없어요. 최신 크롬에서 열고, 설정의 그래픽 가속을 켜 주세요.</p>
+
+<header class="panel">
+  <h1>빛보다 조금 느리게</h1>
+  <div class="seg" role="group" aria-label="모드">
+    <button aria-pressed="true" data-mode="free">자유 탐색</button>
+    <button aria-pressed="false" data-mode="quest">탐구 모드</button>
+  </div>
+  <button id="helpOpen" aria-label="도움말" title="도움말">?</button>
+</header>
+
+<aside class="panel" aria-label="상세 패널">
+  <section id="quest" aria-label="탐구 발문" hidden>
+    <div id="questCount"></div>
+    <p id="questText" aria-live="polite"></p>
+    <div class="nav"><button id="questPrev">이전</button><button id="questNext">다음</button></div>
+  </section>
+  <div class="fill">
+    <details id="pSpectrum" open>
+      <summary>스펙트럼</summary>
+      <p class="cap">정면에서 오는 빛의 세기 νI<sub>ν</sub> (W m⁻² sr⁻¹)</p>
+      <div class="plot">
+        <canvas id="spectrum" role="img" aria-label="정지 상태와 현재의 CMB, COB, CIB 스펙트럼. 수치는 아래 표에 있음"></canvas>
+        <div id="specTip" hidden></div>
+      </div>
+      <p class="legend"><span><i style="background:#a84444"></i>CMB</span><span><i style="background:#4f86d9"></i>COB</span><span><i style="background:#c2841a"></i>CIB</span><span><u class="solid"></u>현재</span><span><u class="dash"></u>정지</span><span><i class="vis"></i>가시광</span></p>
+      <dl>
+        <dt>로렌츠 인자 γ</dt><dd id="specGamma"></dd>
+        <dt>속도 β</dt><dd id="specBeta"></dd>
+        <dt>가시광 에너지 비율(정면)</dt><dd id="specVis"></dd>
+      </dl>
+      <table>
+        <thead><tr><th>방향</th><th>D</th><th>CMB T′</th><th>λ<sub>max</sub></th></tr></thead>
+        <tbody id="specRows"></tbody>
+      </table>
+      <p class="cap">λ<sub>max</sub>는 빈의 법칙(b/T′)으로 구한 CMB 값이에요. 그래프의 νI<sub>ν</sub> 봉우리와는 위치가 달라요.</p>
+    </details>
+    <details id="pBright">
+      <summary>밝기</summary>
+      <dl>
+        <dt>정면 휘도</dt><dd id="brY"></dd>
+        <dt>태양 원반 대비</dt><dd id="brSun"></dd>
+        <dt>밝기 단계</dt><dd id="brStage"></dd>
+        <dt>눈 손상 위험</dt><dd id="brRisk"></dd>
+      </dl>
+      <div class="gauge" aria-hidden="true">
+        <div class="track"><i style="left:41.18%"></i><i style="left:58.82%"></i><i style="left:82.35%"></i><i class="sun" style="left:89.44%"></i><b id="brMark"></b></div>
+        <div class="names"><span style="left:20.6%">어두움</span><span style="left:50%">밝음</span><span style="left:70.6%">눈부심</span><span style="left:91.2%">위험</span></div>
+      </div>
+      <p class="cap">막대는 로그 눈금이에요(10⁻⁶~10¹¹ cd/m²). 긴 선은 태양 원반(1.6×10⁹)이에요.</p>
+    </details>
+    <details id="pAberr">
+      <summary>광행차</summary>
+      <canvas id="aberr" role="img" aria-label="정지 하늘의 위도·경도 격자와 현재 격자"></canvas>
+      <div class="pair"><span>정지</span><span>현재</span></div>
+      <p class="cap">가운데가 진행 방향, 테두리가 바로 뒤예요. 굵은 원은 정지 하늘의 옆(90°)이 지금 보이는 자리예요.</p>
+      <dl><dt>정지 하늘의 앞쪽 절반이 모인 범위</dt><dd>θ′ ≤ <span id="abHalf"></span></dd></dl>
+    </details>
+    <details id="pRocket">
+      <summary>상대론적 로켓 계산기</summary>
+      <p class="cap">목표 γ = <span id="rkGamma"></span> (슬라이더 값). 둘 중 하나를 입력하면 나머지를 구해요.</p>
+      <div class="form">
+        <label for="rkVe">배기 속력 v<sub>e</sub> (빛의 속력 = 1)</label><input id="rkVe" type="text" inputmode="decimal" autocomplete="off" value="1">
+        <label for="rkRatio">질량비 m₀/m₁</label><input id="rkRatio" type="text" inputmode="decimal" autocomplete="off">
+      </div>
+      <p class="cap msg" id="rkMsg" role="status"></p>
+      <dl>
+        <dt>탑승자 시간 τ</dt><dd id="rkTau"></dd>
+        <dt>지구 시간 t</dt><dd id="rkT"></dd>
+        <dt>이동 거리 d</dt><dd id="rkD"></dd>
+      </dl>
+      <p class="cap">1g로 계속 가속할 때예요. 감속에 필요한 연료는 넣지 않았어요.</p>
+    </details>
+    <details id="pRad">
+      <summary>성간 방사선</summary>
+      <dl>
+        <dt>양성자 1개의 에너지</dt><dd id="rdE"></dd>
+        <dt>양성자 선속</dt><dd id="rdFlux"></dd>
+        <dt>정면 에너지 유입률</dt><dd id="rdP"></dd>
+        <dt>선량률</dt><dd><b id="rdDose"></b><br><small>대략적 추정, 실제는 수십 배 차이 가능</small></dd>
+        <dt>반수치사량</dt><dd>약 4~5 Sv</dd>
+        <dt>도달까지 걸리는 시간</dt><dd id="rdTime"></dd>
+      </dl>
+      <p class="cap">보이드의 양성자 밀도를 0.05 m⁻³로 가정했어요. 한계는 도움말(?)에 있어요.</p>
+    </details>
+  </div>
+</aside>
+<button id="sideToggle" aria-expanded="true">접기 »</button>
+
+<div id="bottom">
+  <div id="controls" class="panel">
+    <div class="grp gamma">
+      <label for="gammaSlider">로렌츠 인자 γ</label>
+      <input id="gammaSlider" type="range" min="0" max="4" step="0.001" value="0">
+      <input id="gammaInput" type="text" inputmode="decimal" autocomplete="off" aria-label="γ 직접 입력" value="1">
+      <button id="play" title="1g로 가속하는 모습을 20초 동안 재생 (Space)">▶ 재생</button>
+      <div id="gammaHint" role="status"></div>
+    </div>
+    <div class="grp"><span>시야</span>
+      <div class="seg" role="group" aria-label="시야">
+        <button aria-pressed="true" data-view="eye" title="사람 눈으로 보는 시야">눈</button>
+        <button aria-pressed="false" data-view="map" title="모든 방향을 한 장에 펼친 지도">360°</button>
+      </div>
+    </div>
+    <div class="grp"><span>노출</span>
+      <div class="seg" role="group" aria-label="노출">
+        <button aria-pressed="true" data-exposure="real" title="암순응한 눈으로 보는 밝기">실제</button>
+        <button aria-pressed="false" data-exposure="auto" title="가장 밝은 곳에 맞춰 색을 보기 쉽게 조절">보정</button>
+      </div>
+    </div>
+    <div class="grp"><span>성분</span>
+      <label title="우주배경복사"><input type="checkbox" data-comp="0" checked> CMB</label>
+      <label title="우주 광학 배경복사"><input type="checkbox" data-comp="1" checked> COB</label>
+      <label title="우주 적외선 배경복사"><input type="checkbox" data-comp="2" checked> CIB</label>
+    </div>
+  </div>
+  <div id="summary" class="panel">
+    <div class="grp"><span>속도 β</span><b id="outBeta">0</b></div>
+    <div class="grp"><span>도플러 인자 D</span><span>정면</span><b id="outDFront">1.00</b><span>후면</span><b id="outDRear">1.00</b></div>
+    <div class="grp"><span>정면 온도 T′</span><b id="outTemp">2.73 K</b></div>
+    <div class="grp"><span>정면 밝기</span><b id="outStage">–</b></div>
+    <div class="grp"><span>맨눈 판정(정면)</span><b id="outEye">–</b></div>
+  </div>
+</div>
+
+<dialog id="help" aria-labelledby="helpTitle">
+  <button id="helpClose">닫기</button>
+  <h2 id="helpTitle">도움말</h2>
+  <p>빛에 가까운 속도로 움직이면 우주배경복사가 어떻게 보이는지 살펴보는 시뮬레이션이에요.</p>
+  <h3>조작</h3>
+  <ul>
+    <li>γ 슬라이더나 숫자로 속도를 바꿔요. 1부터 10000까지 가능해요.</li>
+    <li>재생을 누르면 1g로 가속하는 모습을 보여줘요. 멈춘 상태에서 γ = 10000까지 20초예요.</li>
+    <li>하늘을 드래그하면 시선이 돌아가고, 휠을 굴리면 확대·축소돼요. 시야 60° 미만은 망원경으로 확대한 모습이에요.</li>
+    <li>노출 '실제'는 어둠에 적응한 눈의 밝기, '보정'은 가장 밝은 곳에 맞춘 밝기예요.</li>
+    <li>마우스를 하늘 위에서 3초 멈추면 조작 화면이 사라지고, 움직이면 다시 나타나요.</li>
+  </ul>
+  <h3>단축키</h3>
+  <ul>
+    <li><kbd>Space</kbd> 재생/정지 · <kbd>H</kbd> 방향 표시 · <kbd>M</kbd> 눈/360° · <kbd>E</kbd> 실제/보정 · <kbd>Tab</kbd> 사이드바</li>
+    <li>키보드로 단추를 옮겨 다니려면 <kbd>Shift</kbd>+<kbd>Tab</kbd>으로 시작하세요.</li>
+  </ul>
+  <h3>이 시뮬레이션의 한계</h3>
+  <ul>
+    <li>CMB 비등방성은 제외했어요. 요동이 10만분의 1이라 눈으로 구분되지 않아요.</li>
+    <li>가까운 별, 우리 은하, 태양계의 빛은 그리지 않고 배경복사만 표시해요.</li>
+    <li>관측자는 매 순간 일정한 속도로 움직인다고 보고 계산해요(순간 정지 관성계).</li>
+    <li>성간 물질의 빛 흡수와 우주선 창문의 영향은 무시해요.</li>
+    <li>사람 눈은 판정 기준값으로만 다루고, 망막 손상 같은 생리 과정은 시뮬레이션하지 않아요.</li>
+    <li>COB와 CIB는 하나의 배경광 모델을 정지 파장 8 µm 부근에서 나눈 것이에요.</li>
+    <li>배경광 모델은 0.1~1000 µm까지만 있어요. 더 짧은 쪽은 0, 더 긴 쪽은 같은 기울기로 이어 계산해요.</li>
+    <li>'실제' 노출의 번짐은 눈 속에서 빛이 흩어지는 공식(Stiles–Holladay)으로 구했어요. 1~30°에서 쓰는 식을 전체에 적용했고, 360° 지도와 맨눈 판정에는 쓰지 않아요. 시선이 90°를 넘으면 눈으로 새어 들어오는 빛이 점점 줄어든다고 가정했어요.</li>
+    <li>'보정' 노출은 가장 밝은 곳부터 100만분의 1까지를 로그로 눌러 보여줘요. 밝기의 비율이 실제와 달라요.</li>
+    <li>화면(sRGB)이 나타낼 수 없는 색은 가장 가까운 색으로 바꿔요. 약 900 K 이하의 빨강은 모두 같은 빨강으로 보여요.</li>
+  </ul>
+  <h3>로켓과 방사선 계산의 한계</h3>
+  <ul>
+    <li>로켓은 1g로 가속만 하고, 감속과 방사선 차폐에 드는 질량은 빼고 계산해요.</li>
+    <li>보이드 양성자 밀도 0.05 m⁻³은 가정값이에요(우주 평균 바리온 밀도 약 0.25 m⁻³의 20%).</li>
+    <li>선량은 자릿수만 믿을 수 있어요. 실제는 수십 배 차이가 날 수 있어요.</li>
+    <li>ICRP 116 환산 계수는 10 GeV까지만 있어서, 그 값을 TeV까지 그대로 이어 썼어요. 1 MeV 미만은 1 MeV 값을 써요.</li>
+    <li>몸의 정면(AP)으로 쬐는 경우만 계산하고, 선체의 차폐와 2차 입자 샤워는 무시했어요.</li>
+    <li>반수치사량까지의 시간은 4.5 Sv를 기준으로 한 대략의 값이에요.</li>
+  </ul>
+  <h3>데이터 출처</h3>
+  <ul>
+    <li>배경광(EBL): Domínguez et al. 2011, MNRAS 410, 2556 (z = 0)</li>
+    <li>양성자 선량 환산 계수: ICRP Publication 116(2010) Table A.5, OpenMC 수록본</li>
+    <li>CIE 1931 2° 등색함수(DOI 10.25039/CIE.DS.xvudnb9b), 암소시 시감도 V′(λ)(DOI 10.25039/CIE.DS.gr6w4b5g): © CIE, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. 1 nm 자료에서 380~780 nm를 5 nm 간격으로 뽑아 썼어요.</li>
+  </ul>
+</dialog>
+
+<script>
+// tools/make_data.py 가 생성한 파일. 직접 고치지 말 것. 출처: data/SOURCES.md
+// CIE 1931 2-deg CMF, CIE scotopic V'(lambda): (c) CIE, CC BY-SA 4.0, 5 nm 간격으로 추출
+// EBL: lambda I_lambda [nW m^-2 sr^-1], z=0, Dominguez et al. 2011
+// ICRP 116 양성자 AP: pSv cm^2 (OpenMC 수록본)
+const DATA = {
+  WL_NM: [380,385,390,395,400,405,410,415,420,425,430,435,440,445,450,455,460,465,470,475,480,485,490,495,500,505,510,515,520,525,530,535,540,545,550,555,560,565,570,575,580,585,590,595,600,605,610,615,620,625,630,635,640,645,650,655,660,665,670,675,680,685,690,695,700,705,710,715,720,725,730,735,740,745,750,755,760,765,770,775,780],
+  CMF_X: [0.001368,0.002236,0.004243,0.00765,0.01431,0.02319,0.04351,0.07763,0.13438,0.21477,0.2839,0.3285,0.34828,0.34806,0.3362,0.3187,0.2908,0.2511,0.19536,0.1421,0.09564,0.05795001,0.03201,0.0147,0.0049,0.0024,0.0093,0.0291,0.06327,0.1096,0.1655,0.2257499,0.2904,0.3597,0.4334499,0.5120501,0.5945,0.6784,0.7621,0.8425,0.9163,0.9786,1.0263,1.0567,1.0622,1.0456,1.0026,0.9384,0.8544499,0.7514,0.6424,0.5419,0.4479,0.3608,0.2835,0.2187,0.1649,0.1212,0.0874,0.0636,0.04677,0.0329,0.0227,0.01584,0.01135916,0.008110916,0.005790346,0.004109457,0.002899327,0.00204919,0.001439971,0.0009999493,0.0006900786,0.0004760213,0.0003323011,0.0002348261,0.0001661505,0.000117413,8.307527e-05,5.870652e-05,4.150994e-05],
+  CMF_Y: [3.9e-05,6.4e-05,0.00012,0.000217,0.000396,0.00064,0.00121,0.00218,0.004,0.0073,0.0116,0.01684,0.023,0.0298,0.038,0.048,0.06,0.0739,0.09098,0.1126,0.13902,0.1693,0.20802,0.2586,0.323,0.4073,0.503,0.6082,0.71,0.7932,0.862,0.9148501,0.954,0.9803,0.9949501,1.0,0.995,0.9786,0.952,0.9154,0.87,0.8163,0.757,0.6949,0.631,0.5668,0.503,0.4412,0.381,0.321,0.265,0.217,0.175,0.1382,0.107,0.0816,0.061,0.04458,0.032,0.0232,0.017,0.01192,0.00821,0.005723,0.004102,0.002929,0.002091,0.001484,0.001047,0.00074,0.00052,0.0003611,0.0002492,0.0001719,0.00012,8.48e-05,6e-05,4.24e-05,3e-05,2.12e-05,1.499e-05],
+  CMF_Z: [0.006450001,0.01054999,0.02005001,0.03621,0.06785001,0.1102,0.2074,0.3713,0.6456,1.0390501,1.3856,1.62296,1.74706,1.7826,1.77211,1.7441,1.6692,1.5281,1.28764,1.0419,0.8129501,0.6162,0.46518,0.3533,0.272,0.2123,0.1582,0.1117,0.07824999,0.05725001,0.04216,0.02984,0.0203,0.0134,0.008749999,0.005749999,0.0039,0.002749999,0.0021,0.0018,0.001650001,0.0014,0.0011,0.001,0.0008,0.0006,0.00034,0.00024,0.00019,0.0001,4.999999e-05,3e-05,2e-05,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
+  V_SCOTOPIC: [0.000589,0.001108,0.002209,0.00453,0.00929,0.01852,0.03484,0.0604,0.0966,0.1436,0.1998,0.2625,0.3281,0.3931,0.455,0.513,0.567,0.62,0.676,0.734,0.793,0.851,0.904,0.949,0.982,0.998,0.997,0.975,0.935,0.88,0.811,0.733,0.65,0.564,0.481,0.402,0.3288,0.2639,0.2076,0.1602,0.1212,0.0899,0.0655,0.0469,0.03315,0.02312,0.01593,0.01088,0.00737,0.00497,0.003335,0.002235,0.001497,0.001005,0.000677,0.000459,0.0003129,0.0002146,0.000148,0.0001026,7.15e-05,5.01e-05,3.533e-05,2.501e-05,1.78e-05,1.273e-05,9.14e-06,6.6e-06,4.78e-06,3.482e-06,2.546e-06,1.87e-06,1.379e-06,1.022e-06,7.6e-07,5.67e-07,4.25e-07,3.196e-07,2.413e-07,1.829e-07,1.39e-07],
+  EBL_UM: [0.101,0.12186,0.14703,0.1774,0.21404,0.25825,0.31159,0.37595,0.4536,0.5473,0.66034,0.79673,0.96129,1.15984,1.39941,1.68845,2.0372,2.45797,2.96566,3.57821,4.31728,5.20901,6.28492,7.58305,9.14931,11.03908,13.31918,16.07022,19.38949,23.39434,28.22638,34.05647,41.09076,49.57796,59.81816,72.17346,87.08072,105.06703,126.76837,152.95208,184.54396,222.66108,268.65119,324.14045,391.09088,471.86977,569.33334,686.92777,828.81106,1000.0],
+  EBL_NW: [0.0392355,0.4308953,1.0055716,1.6054811,2.2365149,2.6594887,2.9095198,3.2102864,4.2806119,5.8350458,7.3880926,9.0040826,10.2574023,11.2053739,11.470777,11.374857,10.7130636,9.3744077,7.5691595,5.9389739,4.4450723,3.2402701,2.4607546,2.1751677,2.4010683,2.5579668,2.7574116,2.5340761,2.2110369,2.2995215,2.5480175,3.0198857,3.909141,5.8393143,8.9905485,12.8257292,17.0105059,21.0713929,24.2648563,25.8263873,25.2318456,22.2652774,17.8509266,12.961746,8.5487899,5.195424,2.9457543,1.5803916,0.8158561,0.417928],
+  ICRP_MEV: [1.0,1.5,2.0,3.0,4.0,5.0,6.0,8.0,10.0,15.0,20.0,30.0,40.0,50.0,60.0,80.0,100.0,150.0,200.0,300.0,400.0,500.0,600.0,800.0,1000.0,1500.0,2000.0,3000.0,4000.0,5000.0,6000.0,8000.0,10000.0],
+  ICRP_AP_PSVCM2: [5.46,8.2,10.9,16.4,21.9,27.3,32.8,43.7,54.9,189.0,428.0,750.0,1020.0,1180.0,1480.0,2160.0,2510.0,2380.0,1770.0,1380.0,1230.0,1150.0,1160.0,1110.0,1090.0,1150.0,1120.0,1230.0,1270.0,1230.0,1370.0,1450.0,1410.0],
+};
+</script>
+<script>
+// 물리 계산. 화면과 무관한 순수 함수만 둔다(tests.html이 같은 코드를 검산한다).
+const CONST = {
+  h: 6.62607015e-34, c: 299792458, k: 1.380649e-23, e: 1.602176634e-19,
+  T0: 2.7255, WIEN_B: 2.898e-3, g: 9.80665, YEAR: 365.25 * 86400,
+  MPC2_MEV: 938.3, N_VOID: 0.05, H_PHI_10GEV: 1.41e-9, L_SUN: 1.6e9,
+  GAMMA_MIN: 1, GAMMA_MAX: 1e4,
+};
+
+const PHYS = {
+  // γ가 1에 가까울 때도 정확하도록 1 − 1/γ² 대신 인수분해해서 쓴다.
+  beta: g => Math.sqrt((g - 1) * (g + 1)) / g,
+  // 1 − β. β에서 빼지 않고 직접 구한다.
+  oneMinusBeta: g => 1 / (g * g * (1 + PHYS.beta(g))),
+
+  // 관측자 기준 각 θ′[rad]. 1 − β cos θ′ = (1 − β) + 2β sin²(θ′/2)
+  doppler(g, theta) {
+    const s = Math.sin(theta / 2);
+    return 1 / (g * (PHYS.oneMinusBeta(g) + 2 * PHYS.beta(g) * s * s));
+  },
+  temperature: (g, theta) => PHYS.doppler(g, theta) * CONST.T0,
+  lambdaMax: T => CONST.WIEN_B / T,
+
+  // 광행차: CMB 정지계 각 θ → 관측자 기준 각 θ′. tan(θ′/2) = tan(θ/2) / [γ(1+β)]
+  aberrate: (g, theta) =>
+    2 * Math.atan2(Math.sin(theta / 2), Math.cos(theta / 2) * g * (1 + PHYS.beta(g))),
+
+  // 1g 가속(년, 광년). 광년/년 단위에서는 c/g 값이 같다.
+  rocket(g) {
+    const phi = Math.acosh(g), cg = CONST.c / CONST.g / CONST.YEAR;
+    return { phi, tauYr: cg * phi, tYr: cg * Math.sinh(phi), dLy: cg * (g - 1) };
+  },
+  massRatio: (g, ve) => Math.exp(Math.acosh(g) / ve),       // ve: c 단위
+  exhaustForRatio: (g, ratio) => Math.acosh(g) / Math.log(ratio),
+
+  // ICRP 116 AP 계수 [Sv cm²]. 10 GeV 초과는 10 GeV 값으로 외삽, 1 MeV 미만은 1 MeV 값.
+  doseCoeff(mev) {
+    const E = DATA.ICRP_MEV, H = DATA.ICRP_AP_PSVCM2, n = E.length - 1;
+    if (mev >= E[n]) return CONST.H_PHI_10GEV;
+    if (mev <= E[0]) return H[0] * 1e-12;
+    let i = 1;
+    while (E[i] < mev) i++;
+    const t = Math.log(mev / E[i - 1]) / Math.log(E[i] / E[i - 1]);
+    return Math.exp(Math.log(H[i - 1]) * (1 - t) + Math.log(H[i]) * t) * 1e-12;
+  },
+  radiation(g) {
+    const flux = g * PHYS.beta(g) * CONST.N_VOID * CONST.c;  // m⁻² s⁻¹
+    const mev = (g - 1) * CONST.MPC2_MEV;
+    return {
+      mev, fluxCm2: flux / 1e4,
+      power: flux * mev * 1e6 * CONST.e,                     // W/m²
+      svPerHour: flux / 1e4 * PHYS.doseCoeff(mev) * 3600,
+    };
+  },
+};
+
+const FMT = {
+  // 1 − β의 유효숫자 2자리로 9의 개수와 뒷자리를 만든다. 예: 1.13e-7 → 0.99999989
+  beta(g) {
+    const eps = PHYS.oneMinusBeta(g);
+    if (g === 1) return '0';
+    if (eps >= 0.1) return FMT.sig3(PHYS.beta(g));
+    const [m, e] = eps.toExponential(1).split('e');
+    const mant = Math.round(Number(m) * 10), digits = 1 - Number(e);
+    return '0.' + '9'.repeat(digits - 2) + String(100 - mant).padStart(2, '0');
+  },
+  sup: n => String(n).replace(/[-0-9]/g, c => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(c)]),
+  // 유효숫자 3자리. 너무 크거나 작으면 과학적 표기.
+  sig3(x) {
+    if (x === 0) return '0';
+    if (!Number.isFinite(x)) return x > 0 ? '∞' : '–';
+    const r = Number(x.toPrecision(3)), a = Math.abs(r);
+    if (a >= 1e5 || a < 1e-2) {
+      const [m, e] = r.toExponential(2).split('e');
+      return `${m}×10${FMT.sup(Number(e))}`;
+    }
+    return a >= 100 ? String(r) : r.toPrecision(3);
+  },
+  gamma: g => String(Number(g.toPrecision(6))),
+};
+</script>
+<script>
+// log10 D 조회표. 한 칸에 log10 X, Y, Z [cd/m² 단위, Y = 명소시 휘도], log10 암소시 휘도.
+// 빈 영역에서 값이 지수적으로 작아지므로 로그로 저장하고 FLOOR에서 자른다.
+const LUT = {
+  N: 512, LO: -4.5, HI: 4.5, FLOOR: -60,
+  KM: 683, KM_SCOTOPIC: 1700,
+
+  logD: i => LUT.LO + (LUT.HI - LUT.LO) * i / (LUT.N - 1),
+
+  // ln B_λ(λ, T). 지수가 커도 넘치지 않게 로그로 계산한다. λ[m], T[K]
+  lnPlanck(lambda, T) {
+    const { h, c, k } = CONST, x = h * c / (lambda * k * T);
+    const lnExpm1 = x > 30 ? x : Math.log(Math.expm1(x));
+    return Math.log(2 * h * c * c) - 5 * Math.log(lambda) - lnExpm1;
+  },
+
+  // 정지 스펙트럼의 도플러 변환. I′_ν = D³ I_ν(ν/D) → I′_λ(λ) = D⁵ I_λ(Dλ)
+  // 흑체는 이 식의 결과가 온도 D·T₀인 흑체와 정확히 같다.
+  lnCmb: (lambda, D) => LUT.lnPlanck(lambda, D * CONST.T0),
+
+  // 정지 EBL의 ln(λI_λ [W m⁻² sr⁻¹]). 로그-로그 보간.
+  // 표보다 짧은 쪽은 0(−∞), 긴 쪽(1000 µm 초과)은 마지막 구간의 기울기로 외삽한다.
+  lnEbl(lambda) {
+    const x = DATA.EBL_UM, y = DATA.EBL_NW, um = lambda * 1e6;
+    if (um < x[0]) return -Infinity;
+    let i = 1;
+    while (i < x.length - 1 && x[i] < um) i++;
+    const t = Math.log(um / x[i - 1]) / Math.log(x[i] / x[i - 1]);
+    return Math.log(y[i - 1]) * (1 - t) + Math.log(y[i]) * t + Math.log(1e-9);
+  },
+  // COB/CIB 나누기: 정지 파장 8 µm에서 반반, 두 가중치의 합은 항상 1
+  SPLIT_UM: 8, SPLIT_POWER: 8,
+  lnWeight(lambda, cib) {
+    const r = Math.log(lambda * 1e6 / LUT.SPLIT_UM) * LUT.SPLIT_POWER * (cib ? -1 : 1);
+    return r > 30 ? -r : -Math.log1p(Math.exp(r));
+  },
+  // I′_λ(λ) = D⁵ I_λ(Dλ) = D⁵ · [λI_λ](Dλ) / (Dλ)
+  lnExtragalactic(lambda, D, cib) {
+    const rest = D * lambda, v = LUT.lnEbl(rest);
+    return v === -Infinity ? v : 5 * Math.log(D) + v - Math.log(rest) + LUT.lnWeight(rest, cib);
+  },
+  lnCob: (lambda, D) => LUT.lnExtragalactic(lambda, D, false),
+  lnCib: (lambda, D) => LUT.lnExtragalactic(lambda, D, true),
+
+  // ln I′_λ(λ) 함수 하나를 네 값(log10)으로 적분한다.
+  integrate(lnI) {
+    const w = DATA.WL_NM, lnv = w.map(nm => lnI(nm * 1e-9)), top = Math.max(...lnv);
+    const out = [LUT.FLOOR, LUT.FLOOR, LUT.FLOOR, LUT.FLOOR];
+    if (top === -Infinity) return out;
+    [DATA.CMF_X, DATA.CMF_Y, DATA.CMF_Z, DATA.V_SCOTOPIC].forEach((curve, j) => {
+      let s = 0;
+      for (let i = 0; i < w.length; i++) s += Math.exp(lnv[i] - top) * curve[i];
+      const K = j === 3 ? LUT.KM_SCOTOPIC : LUT.KM;
+      out[j] = Math.max(LUT.FLOOR, (top + Math.log(s * 5e-9 * K)) / Math.LN10);
+    });
+    return out;
+  },
+
+  // lnSpectrum(λ, D) → RGBA 512칸
+  build(lnSpectrum) {
+    const row = new Float32Array(LUT.N * 4);
+    for (let i = 0; i < LUT.N; i++) {
+      const D = 10 ** LUT.logD(i);
+      row.set(LUT.integrate(l => lnSpectrum(l, D)), i * 4);
+    }
+    return row;
+  },
+
+  // 셰이더와 같은 방식의 선형 보간(값은 log10 그대로)
+  sample(row, logD) {
+    const u = (logD - LUT.LO) / (LUT.HI - LUT.LO) * (LUT.N - 1);
+    const x = Math.min(LUT.N - 1, Math.max(0, u)), i = Math.min(LUT.N - 2, Math.floor(x)), t = x - i;
+    const out = [];
+    for (let j = 0; j < 4; j++) out.push(row[i * 4 + j] * (1 - t) + row[i * 4 + 4 + j] * t);
+    return out;
+  },
+};
+
+const COLOR = {
+  // XYZ → 선형 sRGB(D65)
+  toLinear: ([X, Y, Z]) => [
+    3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
+    -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
+    0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
+  ],
+  luminance: ([r, g, b]) => 0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
+  // 색역 밖이면 음수 성분을 0으로 자르고 휘도를 다시 맞춘다.
+  // (무채색 쪽으로 당기면 700 K 부근의 빨강에 파랑이 섞여 분홍빛이 된다.)
+  fitGamut(rgb, Y) {
+    if (Math.min(...rgb) >= 0) return rgb;
+    const cut = rgb.map(v => Math.max(0, v)), s = Y / COLOR.luminance(cut);
+    return cut.map(v => v * s);
+  },
+  encode: v => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055,
+  // 밝기를 뺀 색만: log10 XYZ → 가장 큰 성분이 1인 sRGB(0~1)
+  chroma(logXYZ) {
+    const xyz = logXYZ.slice(0, 3).map(v => 10 ** (v - logXYZ[1]));  // Y = 1
+    const rgb = COLOR.fitGamut(COLOR.toLinear(xyz), 1), m = Math.max(...rgb);
+    return rgb.map(v => Math.min(1, COLOR.encode(v / m)));
+  },
+};
+</script>
+<script>
+// WebGL2 하늘. 진행 방향은 세계 좌표 +z. 카메라: yaw(오른쪽 +), pitch(위 +) [rad], fov = 가로 시야각 [도]
+const CAMERA = {
+  FOV_MIN: 0.02, FOV_MAX: 140, FOV_EYE: 60,
+  // 카메라 좌표(오른쪽, 위, 앞)로 본 진행 방향 단위벡터
+  travel: ({ yaw, pitch }) => [
+    -Math.sin(yaw), -Math.cos(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)],
+  // 화면 중심이 진행 방향과 이루는 각 θ′
+  centerTheta(cam) {
+    const [x, y, z] = CAMERA.travel(cam);
+    return Math.atan2(Math.hypot(x, y), z);
+  },
+  // 픽셀 하나가 화면 중심에서 차지하는 각(정확히는 접평면 길이)
+  pixelScale: (fovDeg, width) => Math.tan(fovDeg * Math.PI / 360) / (width / 2),
+  // 화면 중심에서 (px, py) 픽셀 떨어진 시선의 θ′. 셰이더 검산용 배정밀도 계산
+  pixelTheta(cam, width, px, py) {
+    const k = CAMERA.pixelScale(cam.fov, width), [x, y, z] = CAMERA.travel(cam);
+    const a = k * px, b = k * py;
+    return Math.atan2(Math.hypot(b * z - y, x - a * z, a * y - b * x), a * x + b * y + z);
+  },
+};
+
+// 몰바이데 도법. 진행 방향이 가운데, 타원 반축은 가로 2R, 세로 R [px]
+const MAP = {
+  // 위아래 막대(insets)를 피해 들어가는 가장 큰 지도. 좌표는 왼쪽 위 기준
+  layout(width, height, { top, bottom }) {
+    const free = Math.max(40, height - top - bottom);
+    return { cx: width / 2, cy: top + free / 2, R: Math.max(8, Math.min(0.96 * width / 4, 0.92 * free / 2)) };
+  },
+  project(lon, lat, R) {
+    let t = lat;   // 2t + sin 2t = π sin(lat)
+    for (let i = 0; i < 60; i++) {
+      const d = 2 + 2 * Math.cos(2 * t);
+      if (d < 1e-9) break;
+      const step = (2 * t + Math.sin(2 * t) - Math.PI * Math.sin(lat)) / d;
+      t = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, t - step));
+      if (Math.abs(step) < 1e-13) break;
+    }
+    return [2 * R * lon / Math.PI * Math.cos(t), R * Math.sin(t)];
+  },
+  // 지도 중심 기준 픽셀(위 +)의 θ′. 지도 밖이면 null
+  theta(x, y, R) {
+    const st = y / R;
+    if (Math.abs(st) >= 1) return null;
+    const t = Math.asin(st), lon = Math.PI * x / (2 * R * Math.cos(t));
+    if (Math.abs(lon) > Math.PI) return null;
+    const lat = Math.asin((2 * t + Math.sin(2 * t)) / Math.PI);
+    const s2 = Math.sin(lat / 2) ** 2 + Math.cos(lat) * Math.sin(lon / 2) ** 2;
+    return 2 * Math.asin(Math.min(1, Math.sqrt(s2)));
+  },
+};
+
+const SKY_VS = `#version 300 es
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// fine: 정면 점 주변만 그리는 판. 픽셀을 8×8로 나눠 평균한다.
+// 64번 반복은 필요한 작은 영역에서만 돈다. (UHD 620에서 속도 차이는 없었다.)
+const skyFs = (fine, map) => `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform vec2 uCenter;     // 시선 중심(지도에서는 지도 중심) [px]
+uniform float uMapR;      // 몰바이데 지도의 세로 반축 [px] (지도 셰이더만)
+uniform float uK;         // 픽셀당 접평면 길이
+uniform vec3 uDir;        // 카메라 좌표의 진행 방향
+uniform bool uFront;      // 진행 방향이 앞쪽 60도 안에 있음
+uniform vec2 uQ;          // 진행 방향의 접평면 좌표 (uFront일 때)
+uniform vec2 uQpx;        // 같은 값을 픽셀로
+uniform float uGamma, uBeta, uEps;   // uEps = 1 - beta (배정밀도로 계산해 넘김)
+uniform vec3 uMask;       // 성분 켜기: CMB, COB, CIB
+uniform sampler2D uLut;   // 가로 logD, 세로 성분
+uniform bool uAuto;        // 밝기 보정 모드
+uniform float uLogMax;     // 시야 안 최대 휘도의 log10 (uAuto일 때)
+uniform vec4 uVeil;       // 눈 속 산란광 계수 (실제 밝기일 때)
+uniform float uVeilR2;    // 광원 반지름의 제곱 [도^2]
+uniform bool uProbe;      // 검산용: log10 D를 그대로 출력
+out vec4 outColor;
+
+const float LO = ${LUT.LO.toFixed(1)}, HI = ${LUT.HI.toFixed(1)};
+const int N = ${LUT.N};
+
+// 지도: 하버사인으로 sin^2(theta'/2). 지도 밖은 -1
+float mapHalfSin2(vec2 p) {
+  float s = p.y / uMapR;
+  if (abs(s) >= 1.0) return -1.0;
+  float q = sqrt((1.0 - s) * (1.0 + s));   // cos t
+  float t = atan(s, q);                    // asin(s)는 GPU에 따라 근사가 거칠다
+  float lon = 3.14159265359 * p.x / (2.0 * uMapR * q);
+  if (abs(lon) > 3.14159265359) return -1.0;
+  float v = clamp((2.0 * t + 2.0 * s * q) / 3.14159265359, -1.0, 1.0), c = sqrt(1.0 - v * v);
+  float h = sin(0.5 * lon);
+  return v * v / (2.0 * (1.0 + c)) + c * h * h;
+}
+
+// sin^2(theta'/2). 정면 부근은 벡터 차의 반올림 오차를 피하려고 외적으로 구한다.
+float halfSin2(vec2 p) {
+${map ? "  return mapHalfSin2(p);" : ""}
+  vec3 r = vec3(uK * p, 1.0);
+  if (uFront) {
+    vec2 d = uK * (p - uQpx);
+    vec3 f = vec3(uQ, 1.0), c = vec3(d.y, -d.x, d.x * uQ.y - d.y * uQ.x);
+    float n = dot(r, r) * dot(f, f), co = dot(r, f) / sqrt(n);
+    if (co > 0.0) return dot(c, c) / n / (2.0 * (1.0 + co));
+  }
+  vec3 e = normalize(r) - uDir;
+  return 0.25 * dot(e, e);
+}
+
+float doppler(float s2) { return 1.0 / (uGamma * (uEps + 2.0 * uBeta * s2)); }
+
+// XYZ와 암소시 휘도 [cd/m^2]
+vec4 radiance(float D) {
+  float u = (log(D) / log(10.0) - LO) / (HI - LO) * float(N - 1);
+  u = clamp(u, 0.0, float(N - 1));
+  int i = min(int(u), N - 2);
+  float t = u - float(i);
+  vec4 sum = vec4(0.0);
+  for (int j = 0; j < 3; j++) {
+    if (uMask[j] == 0.0) continue;
+    vec4 v = mix(texelFetch(uLut, ivec2(i, j), 0), texelFetch(uLut, ivec2(i + 1, j), 0), t);
+    sum += exp2(v * 3.321928094887362);
+  }
+  return sum;
+}
+
+vec3 chromaY1(vec3 xyz) {
+  vec3 n = xyz / max(xyz.y, 1e-37);
+  vec3 c = max(vec3(0.0), mat3(
+     3.2404542, -0.9692660,  0.0556434,
+    -1.5371385,  1.8760108, -0.2040259,
+    -0.4985314,  0.0415560,  1.0572252) * n);
+  return c / dot(c, vec3(0.2126729, 0.7151522, 0.0721750));
+}
+
+float toLinear(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+vec3 toSrgb(vec3 c) {
+  return mix(12.92 * c, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+// 실제 밝기: 1e-6 cd/m^2 검정, 1e2 흰색의 고정 로그 톤매핑
+vec3 tonemapReal(vec4 s) {
+  float lp = log(max(s.y, 1e-37)) / log(10.0), ls = log(max(s.w, 1e-37)) / log(10.0);
+  // 막대세포(흑백) -> 원추세포(색): 1e-3 ~ 3 cd/m^2에서 서서히
+  float w = smoothstep(-3.0, 0.5, lp);
+  float L = mix(ls, lp, w);
+  float Y = toLinear(clamp((L + 6.0) / 8.0, 0.0, 1.0));
+  if (Y <= 0.0) return vec3(0.0);
+  vec3 c = Y * mix(vec3(1.0), chromaY1(s.xyz), w);
+  // 화면 범위를 넘으면 휘도를 유지한 채 흰색 쪽으로
+  float m = max(c.r, max(c.g, c.b));
+  if (m > 1.0) c = Y + (c - Y) * (1.0 - Y) / max(m - Y, 1e-6);
+  return toSrgb(c);
+}
+
+// 밝기 보정: 시야에서 가장 밝은 곳(uLogMax)을 화면 최대로, 그 1e-6배를 검정으로. 색도 유지
+vec3 tonemapAuto(vec4 s) {
+  float lp = log(max(s.y, 1e-37)) / log(10.0);
+  float v = toLinear(clamp(1.0 + (lp - uLogMax) / 6.0, 0.0, 1.0));
+  if (v <= 0.0 || lp < -30.0) return vec3(0.0);
+  vec3 c = chromaY1(s.xyz);
+  return toSrgb(v * c / max(c.r, max(c.g, c.b)));
+}
+void main() {
+  vec2 p = gl_FragCoord.xy - uCenter;
+  float s2 = halfSin2(p);
+${map ? "  if (s2 < 0.0) { outColor = vec4(uProbe ? 99.0 : 0.0, 0.0, 0.0, 1.0); return; }" : ""}
+  if (uProbe) { outColor = vec4(log(doppler(s2)) / log(10.0), 0.0, 0.0, 1.0); return; }
+
+  vec4 s = vec4(0.0);
+${fine ? `
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++)
+    s += radiance(doppler(halfSin2(p + (vec2(x, y) + 0.5) / 8.0 - 0.5)));
+  s /= 64.0;` : `
+  s = radiance(doppler(s2));`}
+
+  if (!uAuto) s += uVeil / (4.0 * s2 * 3282.80635 + uVeilR2);
+  vec3 c = uAuto ? tonemapAuto(s) : tonemapReal(s);
+  // 어두운 그라데이션의 띠를 줄이는 고정 디더링. 완전한 검정에는 넣지 않는다.
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  if (max(c.r, max(c.g, c.b)) > 0.0) c += n / 255.0;
+  outColor = vec4(c, 1.0);
+}`;
+
+class Sky {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.insets = { top: 0, bottom: 0, right: 0 };   // 막대와 사이드바가 차지하는 크기 [캔버스 px]
+    const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+    if (!gl) throw new Error('WebGL2를 쓸 수 없음');
+    this.init();
+    canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { this.init(); if (this.onrestore) this.onrestore(); });
+  }
+
+  compile(fs) {
+    const gl = this.gl, prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, SKY_VS], [gl.FRAGMENT_SHADER, fs]]) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS) && !gl.isContextLost())
+        throw new Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(prog, sh);
+    }
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost())
+      throw new Error(gl.getProgramInfoLog(prog));
+    const loc = {};
+    for (const n of ['uCenter', 'uMapR', 'uK', 'uDir', 'uFront', 'uQ', 'uQpx', 'uGamma', 'uBeta', 'uEps', 'uMask', 'uLut', 'uAuto', 'uLogMax', 'uVeil', 'uVeilR2', 'uProbe'])
+      loc[n] = gl.getUniformLocation(prog, n);
+    return { prog, loc };
+  }
+
+  init() {
+    const gl = this.gl;
+    // 시야(눈/지도)마다 따로 컴파일해 픽셀마다 조건을 따지지 않게 한다
+    this.progs = {};
+    for (const view of ['eye', 'map'])
+      this.progs[view] = [false, true].map(fine => this.compile(skyFs(fine, view === 'map')));
+    gl.bindVertexArray(gl.createVertexArray());
+
+    const tex = new Float32Array(LUT.N * 4 * 3).fill(LUT.FLOOR);
+    ROWS.forEach((r, j) => tex.set(r, j * LUT.N * 4));
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, LUT.N, 3, 0, gl.RGBA, gl.FLOAT, tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+
+  draw(st, width, height, probe) {
+    const gl = this.gl;
+    // 하늘은 사이드바 뒤까지 그리되, 중심과 시야각은 왼쪽 영역을 기준으로 한다
+    const main = width - (this.insets.right || 0);
+    const map = st.view === 'map', L = MAP.layout(main, height, this.insets);
+    const center = map ? [L.cx, height - L.cy] : [main / 2, height / 2];
+    // 지도는 진행 방향이 늘 가운데다. k는 가운데의 픽셀당 각.
+    const cam = map ? { yaw: 0, pitch: 0, fov: st.fov } : st;
+    const k = map ? Math.PI / 2 / L.R : CAMERA.pixelScale(st.fov, main), f = CAMERA.travel(cam), front = f[2] > 0.5;
+    const q = front ? [f[0] / f[2], f[1] / f[2]] : [0, 0];
+    gl.viewport(0, 0, width, height);
+    const rows = activeRows(st.comps);
+    const auto = st.exposure === 'auto';
+    // 산란광은 눈으로 볼 때만. 지도는 각 방향의 빛 그 자체를 보여준다.
+    const veil = auto || map ? null : VISION.veil(st.gamma, rows, CAMERA.centerTheta(st));
+    const max = auto ? VISION.radiance(PHYS.doppler(st.gamma, map ? 0 : VISION.minTheta(st, main, height)), rows)[1] : 0;
+    const pass = ({ prog, loc: u }) => {
+      gl.useProgram(prog);
+      gl.uniform2f(u.uCenter, ...center);
+      gl.uniform1f(u.uMapR, map ? L.R : 0);
+      gl.uniform1f(u.uK, k);
+      gl.uniform3f(u.uDir, ...f);
+      gl.uniform1i(u.uFront, front);
+      gl.uniform2f(u.uQ, ...q);
+      gl.uniform2f(u.uQpx, q[0] / k, q[1] / k);
+      gl.uniform1f(u.uGamma, st.gamma);
+      gl.uniform1f(u.uBeta, PHYS.beta(st.gamma));
+      gl.uniform1f(u.uEps, PHYS.oneMinusBeta(st.gamma));
+      gl.uniform3f(u.uMask, ...st.comps.map(Number));
+      gl.uniform1i(u.uLut, 0);
+      gl.uniform1i(u.uAuto, auto);
+      gl.uniform1f(u.uLogMax, Math.log10(Math.max(max, 1e-37)));
+      gl.uniform4f(u.uVeil, ...(veil ? veil.k : [0, 0, 0, 0]));
+      gl.uniform1f(u.uVeilR2, veil ? veil.radius2 : 1);
+      gl.uniform1i(u.uProbe, probe);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const [base, fine] = this.progs[map ? 'map' : 'eye'];
+    pass(base);
+    // 밝은 점의 반지름(약 1/γ)이 픽셀 5개보다 작으면 정면 주변을 다시 그린다.
+    // 화면 가장자리에서는 픽셀당 각이 작아지므로 여유를 둔다.
+    if (probe || !front || st.gamma === 1 || k * st.gamma < 0.2) return;
+    const R = 48, x = Math.round(center[0] + q[0] / k), y = Math.round(center[1] + q[1] / k);
+    if (x < -R || y < -R || x > width + R || y > height + R) return;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(x - R, y - R, 2 * R, 2 * R);
+    pass(fine);
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
+  render(st) {
+    if (this.gl.isContextLost()) return;
+    this.draw(st, this.canvas.width, this.canvas.height, false);
+  }
+
+  // 검산용: 셰이더가 계산한 log10 D를 실수로 읽는다(아래 줄부터).
+  probe(st, width, height) {
+    const gl = this.gl;
+    if (!gl.getExtension('EXT_color_buffer_float')) return null;
+    const rb = gl.createRenderbuffer(), fb = gl.createFramebuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA32F, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+    this.draw(st, width, height, true);
+    const px = new Float32Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.deleteRenderbuffer(rb);
+    return px.filter((_, i) => i % 4 === 0);
+  }
+}
+</script>
+<script>
+// 사람 눈 기준의 판정과 눈부심. 조회표 행(성분)을 합쳐서 계산한다.
+// 순서: CMB, COB, CIB (APP.state.comps, 셰이더 uMask와 같다)
+const ROWS = [LUT.lnCmb, LUT.lnCob, LUT.lnCib].map(f => LUT.build(f));
+const activeRows = comps => ROWS.filter((_, i) => comps[i]);
+
+const VISION = {
+  // 켜진 성분을 더한 [X, Y, Z, 암소시] (cd/m²)
+  radiance(D, rows) {
+    const sum = [0, 0, 0, 0], x = Math.log10(D);
+    for (const row of rows) {
+      if (!row) continue;
+      const v = LUT.sample(row, x);
+      for (let j = 0; j < 4; j++) if (v[j] > LUT.FLOOR) sum[j] += 10 ** v[j];
+    }
+    return sum;
+  },
+
+  eye: (photopic, scotopic) =>
+    photopic >= 1e-3 ? '색이 보임' : scotopic >= 1e-6 ? '보임(흑백)' : '안 보임',
+
+  // level: 0 어두움, 1 밝음, 2 눈부심, 3 위험
+  stage(Y) {
+    const level = Y < 10 ? 0 : Y < 1e4 ? 1 : Y <= 1e8 ? 2 : 3;
+    return { level, name: ['어두움', '밝음', '눈부심', '위험'][level] };
+  },
+
+  front(gamma, rows) {
+    const [, Y, , scot] = VISION.radiance(PHYS.doppler(gamma, 0), rows);
+    return { Y, scot, eye: VISION.eye(Y, scot), ...VISION.stage(Y) };
+  },
+
+  // 정면을 바라볼 때 눈에 들어오는 조도 E = ∫ L cosθ dΩ (앞쪽 반구)와
+  // 그 절반이 들어오는 반지름[rad]. 정면의 뾰족한 부분까지 담으려고 θ를 로그로 나눈다.
+  illuminance(gamma, rows) {
+    const n = 400, lo = Math.log(1e-3 / gamma), hi = Math.log(Math.PI / 2);
+    const E = [0, 0, 0, 0], cum = [];
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const th = Math.exp(lo + (hi - lo) * i / n);
+      const w = 2 * Math.PI * Math.sin(th) * Math.cos(th) * th;   // dΩ cosθ / d(ln θ)
+      const f = VISION.radiance(PHYS.doppler(gamma, th), rows).map(v => v * w);
+      if (prev) for (let j = 0; j < 4; j++) E[j] += (f[j] + prev[j]) / 2 * (hi - lo) / n;
+      cum.push([th, E[1] + E[3]]);
+      prev = f;
+    }
+    const half = cum.find(c => c[1] >= cum[n][1] / 2);
+    return { E, radius: half[0] };
+  },
+
+  // 눈 속 산란으로 퍼지는 빛(Stiles-Holladay): L = 10 E / φ²  (φ: 광원과의 각도[도])
+  // lookAway: 화면 중심과 진행 방향 사이 각. 옆을 볼수록 눈에 들어오는 빛이 줄어든다.
+  // 앞쪽에서는 cos, 90° 너머에서는 0으로 끊지 않고 지수적으로 줄어드는 하나의 매끄러운 함수다.
+  // 90° 너머로 새어 들어오는 빛(눈꺼풀·피부 산란)의 양은 정해진 값이 없어 SOFT는 가정값이다.
+  SOFT: 0.1,
+  gaze: a => VISION.SOFT * Math.log1p(Math.exp(Math.cos(a) / VISION.SOFT)),
+  veil(gamma, rows, lookAway) {
+    const c = VISION.gaze(lookAway), { E, radius } = VISION.illuminance(gamma, rows);
+    return { k: E.map(v => 10 * v * c), radius2: (radius * 180 / Math.PI) ** 2 };
+  },
+
+  // 화면 안에서 진행 방향에 가장 가까운 시선의 θ′. 정면이 화면 안이면 0, 아니면 테두리에서 찾는다.
+  minTheta(cam, width, height) {
+    const k = CAMERA.pixelScale(cam.fov, width), [x, y, z] = CAMERA.travel(cam);
+    if (z > 0 && Math.abs(x / z) <= k * width / 2 && Math.abs(y / z) <= k * height / 2) return 0;
+    let best = Math.PI;
+    for (let i = 0; i <= 200; i++) {
+      const u = (i / 200 - 0.5) * width, v = (i / 200 - 0.5) * height;
+      for (const [px, py] of [[u, height / 2], [u, -height / 2], [width / 2, v], [-width / 2, v]])
+        best = Math.min(best, CAMERA.pixelTheta(cam, width, px, py));
+    }
+    return best;
+  },
+};
+</script>
+<script>
+// 상태와 조작. 상태가 바뀌면 다음 프레임에 한 번만 다시 그린다.
+const $ = id => document.getElementById(id);
+
+const APP = {
+  state: { gamma: 1, yaw: 0, pitch: 0, fov: 100, exposure: 'real', comps: [true, true, true], view: 'eye', marks: true, mode: 'free', prompt: 0, playing: false, played: false },
+  listeners: [],
+  queued: false,
+  set(patch) {
+    Object.assign(APP.state, patch);
+    if (APP.queued) return;
+    APP.queued = true;
+    requestAnimationFrame(() => {
+      APP.queued = false;
+      for (const fn of APP.listeners) fn(APP.state);
+    });
+  },
+};
+
+// 사용자가 γ를 직접 바꾸면 재생을 멈추고 τ 표시를 지운다
+const setGamma = gamma => APP.set({ gamma, playing: false, played: false });
+
+const clampGamma = g => Math.min(CONST.GAMMA_MAX, Math.max(CONST.GAMMA_MIN, g));
+// 숫자가 아니면 null. 쉼표(2,100)와 1e3 표기를 허용한다.
+function parseGamma(text) {
+  const t = text.replace(/[,\s]/g, '');
+  if (!/^\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+
+(function initGamma() {
+  const slider = $('gammaSlider'), input = $('gammaInput'), hint = $('gammaHint');
+  let editing = false, before = 1, hintTimer = 0;
+
+  function showHint(text) {
+    hint.textContent = text;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { hint.textContent = ''; }, 2500);
+  }
+  slider.addEventListener('input', () => {
+    editing = false;
+    hint.textContent = '';
+    setGamma(clampGamma(10 ** Number(slider.value)));
+  });
+  // 입력 중에는 범위 안의 값만 바로 반영하고, 글자는 건드리지 않는다.
+  input.addEventListener('input', () => {
+    if (!editing) before = APP.state.gamma;
+    editing = true;
+    hint.textContent = '';
+    const v = parseGamma(input.value);
+    if (v !== null && v === clampGamma(v)) setGamma(v);
+  });
+  function commit() {
+    if (!editing) return;
+    editing = false;
+    const v = parseGamma(input.value);
+    if (v === null) showHint('숫자를 입력해 주세요');
+    else if (v !== clampGamma(v)) showHint('1부터 10000까지 가능해요');
+    if (v === null) APP.set({}); else setGamma(clampGamma(v));
+  }
+  input.addEventListener('blur', commit);
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { commit(); input.select(); }
+    if (e.key === 'Escape') { if (editing) setGamma(before); editing = false; input.blur(); }
+  });
+
+  APP.listeners.push(({ gamma, playing }) => {
+    if (document.activeElement !== slider || Math.abs(10 ** slider.value - gamma) > 1e-9 * gamma)
+      slider.value = Math.log10(gamma);
+    slider.setAttribute('aria-valuetext', `감마 ${FMT.gamma(gamma)}`);
+    if (!editing) input.value = playing ? String(Number(gamma.toPrecision(4))) : FMT.gamma(gamma);
+  });
+})();
+
+// 요약 바
+APP.listeners.push(({ gamma }) => {
+  $('outBeta').textContent = FMT.beta(gamma);
+  $('outDFront').textContent = FMT.sig3(PHYS.doppler(gamma, 0));
+  $('outDRear').textContent = FMT.sig3(PHYS.doppler(gamma, Math.PI));
+  $('outTemp').textContent = FMT.sig3(PHYS.temperature(gamma, 0)) + ' K';
+});
+
+APP.listeners.push(({ gamma, yaw, pitch, exposure, comps, view }) => {
+  const f = VISION.front(gamma, activeRows(comps)), warn = ['', '', 'glare', 'danger'][f.level];
+  $('outStage').textContent = f.name;
+  $('outStage').className = warn;
+  $('outEye').textContent = f.eye;
+  // 실제 밝기로 앞쪽(또는 지도)을 볼 때만 화면 경고를 띄운다
+  const show = exposure === 'real' && f.level >= 2 && (view === 'map' || CAMERA.centerTheta({ yaw, pitch }) < Math.PI / 2);
+  $('warning').hidden = !show;
+  $('warning').className = warn;
+  const text = f.level === 3
+    ? '위험: 실제라면 망막이 손상될 수 있는 밝기예요' : '눈부심: 실제라면 똑바로 보기 힘든 밝기예요';
+  if ($('warning').textContent !== text) $('warning').textContent = text;
+  for (const b of document.querySelectorAll('[data-exposure]'))
+    b.setAttribute('aria-pressed', String(b.dataset.exposure === exposure));
+});
+for (const b of document.querySelectorAll('[data-exposure]'))
+  b.addEventListener('click', () => APP.set({ exposure: b.dataset.exposure }));
+
+for (const b of document.querySelectorAll('[data-comp]'))
+  b.addEventListener('change', () => {
+    const comps = APP.state.comps.slice();
+    comps[b.dataset.comp] = b.checked;
+    APP.set({ comps });
+  });
+APP.listeners.push(({ comps }) => {
+  for (const b of document.querySelectorAll('[data-comp]')) b.checked = comps[b.dataset.comp];
+  $('emptyNote').hidden = comps.some(Boolean);
+});
+
+for (const b of document.querySelectorAll('[data-view]'))
+  b.addEventListener('click', () => APP.set({ view: b.dataset.view }));
+APP.listeners.push(({ view }) => {
+  for (const b of document.querySelectorAll('[data-view]'))
+    b.setAttribute('aria-pressed', String(b.dataset.view === view));
+});
+
+// 사이드바 접기
+function setSidebar(open) {
+  const closed = !open;
+  document.body.classList.toggle('side-closed', closed);
+  $('sideToggle').textContent = closed ? '« 펼치기' : '접기 »';
+  $('sideToggle').setAttribute('aria-expanded', String(!closed));
+}
+$('sideToggle').addEventListener('click', () => setSidebar(document.body.classList.contains('side-closed')));
+
+APP.set({});
+</script>
+<script>
+// 방향 표시: 진행 방향(+)과 30°/60°/90° 점선. 좌표 계산은 화면 없이도 검산할 수 있게 나눠 둔다.
+const MARKS = {
+  // 세계 좌표 단위벡터(진행 방향 = +z, 오른쪽 +x, 위 +y) → 화면 중심 기준 픽셀(위 +). 안 보이면 null
+  toEye(v, cam, width) {
+    const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), sp = Math.sin(cam.pitch), cp = Math.cos(cam.pitch);
+    const z = v[0] * sy * cp + v[1] * sp + v[2] * cy * cp;
+    if (z < 1e-3) return null;
+    const x = v[0] * cy - v[2] * sy, y = -v[0] * sy * sp + v[1] * cp - v[2] * cy * sp;
+    const k = CAMERA.pixelScale(cam.fov, width);
+    return [x / z / k, y / z / k];
+  },
+  toMap: (v, R) => MAP.project(Math.atan2(v[0], v[2]), Math.asin(Math.max(-1, Math.min(1, v[1]))), R),
+  // 진행 방향과 각 alpha를 이루는 원 위의 점(psi = 90°가 위쪽)
+  ring: (alpha, psi) => [Math.sin(alpha) * Math.cos(psi), Math.sin(alpha) * Math.sin(psi), Math.cos(alpha)],
+};
+
+function drawOverlay(ctx, st, full, h, dpr, insets) {
+  ctx.clearRect(0, 0, full, h);
+  const w = full - (insets.right || 0);   // 사이드바를 뺀 영역이 기준
+  const map = st.view === 'map';
+  const L = MAP.layout(w, h, insets), cx = map ? L.cx : w / 2, cy = map ? L.cy : h / 2;
+  const to = v => {
+    const p = map ? MARKS.toMap(v, L.R) : MARKS.toEye(v, st, w);
+    return p && Math.abs(p[0]) < 4 * w && Math.abs(p[1]) < 4 * h + 4 * w ? [cx + p[0], cy - p[1]] : null;
+  };
+  // 밝은 하늘에서도 보이도록 검은 선 위에 흰 선을 겹친다
+  const stroke = dash => {
+    ctx.setLineDash(dash.map(d => d * dpr));
+    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.stroke();
+    ctx.lineWidth = dpr; ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  if (map) {   // 지도 테두리는 방향 표시를 숨겨도 남긴다
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 2 * L.R, L.R, 0, 0, 2 * Math.PI);
+    stroke([]);
+  }
+  if (!st.marks) return;
+
+  ctx.font = `${12 * dpr}px "Pretendard Variable", "Malgun Gothic", sans-serif`;
+  ctx.textBaseline = 'middle';
+  const text = (s, x, y) => {
+    const half = ctx.measureText(s).width / 2 + 5 * dpr;
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - half, y - 9 * dpr, 2 * half, 18 * dpr);
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillText(s, x, y);
+  };
+  for (const deg of [30, 60, 90]) {
+    const a = deg * Math.PI / 180;
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i <= 240; i++) {
+      const p = to(MARKS.ring(a, i / 240 * 2 * Math.PI));
+      if (!p) { pen = false; continue; }
+      if (pen) ctx.lineTo(...p); else ctx.moveTo(...p);
+      pen = true;
+    }
+    stroke([2, 6]);
+    // 글자는 원의 오른쪽, 왼쪽, 위, 아래 중 화면에 보이는 첫 자리에 쓴다
+    ctx.textAlign = 'center';
+    for (const psi of [0, Math.PI, Math.PI / 2, -Math.PI / 2]) {
+      const p = to(MARKS.ring(a, psi));
+      if (!p || p[0] < 20 * dpr || p[0] > w - 20 * dpr || p[1] < insets.top + 12 * dpr || p[1] > h - insets.bottom - 12 * dpr) continue;
+      text(deg + '°', ...p);
+      break;
+    }
+  }
+  const f = to([0, 0, 1]);
+  if (f) {
+    const s = 8 * dpr, gap = 3 * dpr;   // 가운데를 비워 작은 점을 가리지 않는다
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(f[0] + dx * gap, f[1] + dy * gap);
+      ctx.lineTo(f[0] + dx * s, f[1] + dy * s);
+    }
+    stroke([]);
+    ctx.textAlign = 'center';
+    text('진행 방향', f[0], f[1] - 20 * dpr);
+  }
+}
+</script>
+<script>
+// 하늘 화면 연결: 드래그로 시선 회전, 휠로 시야각, 크기 변경
+(function initView() {
+  const canvas = $('sky');
+  let sky;
+  try {
+    sky = new Sky(canvas);
+  } catch (e) {
+    console.error(e);
+    $('noGl').hidden = false;
+    return;
+  }
+  sky.onrestore = () => APP.set({});
+
+  const over = $('overlay'), ctx = over.getContext('2d');
+  const mainWidth = () => Math.max(1, $('bottom').offsetWidth);   // 사이드바를 뺀 너비 [CSS px]
+  let scale = 1;
+  function paint(st) {
+    sky.render(st);
+    drawOverlay(ctx, st, over.width, over.height, scale, sky.insets);
+  }
+  const resize = new ResizeObserver(() => {
+    // 내장 그래픽(UHD 620)에서 60fps를 확인한 크기(230만 픽셀)를 넘지 않게 한다
+    const area = Math.max(1, canvas.clientWidth * canvas.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2.3e6 / area));
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    scale = w / Math.max(1, canvas.clientWidth);
+    const top = Math.round(48 * scale), bottom = Math.round($('bottom').offsetHeight * scale);
+    const right = Math.round((canvas.clientWidth - mainWidth()) * scale), old = sky.insets;
+    if (canvas.width === w && canvas.height === h && old.top === top && old.bottom === bottom && old.right === right) return;
+    sky.insets = { top, bottom, right };
+    if (canvas.width !== w || canvas.height !== h)
+      for (const c of [canvas, over]) {
+        c.width = w;
+        c.height = h;
+      }
+    paint(APP.state);   // 크기를 바꾸면 화면이 지워지므로 바로 다시 그린다
+  });
+  resize.observe(canvas);
+  resize.observe($('bottom'));
+
+  // 하늘을 손으로 잡아 끄는 방식. 화면 중심에서 잡은 점이 손가락을 따라온다.
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || APP.state.view === 'map') return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const k = CAMERA.pixelScale(APP.state.fov, mainWidth());
+    const yaw = APP.state.yaw - (e.clientX - drag.x) * k;
+    const pitch = APP.state.pitch + (e.clientY - drag.y) * k;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    APP.set({
+      yaw: yaw - 2 * Math.PI * Math.round(yaw / (2 * Math.PI)),
+      pitch: Math.min(Math.PI / 2, Math.max(-Math.PI / 2, pitch)),
+    });
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    canvas.classList.remove('dragging');
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (APP.state.view === 'map') return;
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    const fov = APP.state.fov * Math.exp(Math.max(-400, Math.min(400, px)) * 0.0015);
+    APP.set({ fov: Math.min(CAMERA.FOV_MAX, Math.max(CAMERA.FOV_MIN, fov)) });
+  }, { passive: false });
+
+  APP.listeners.push(st => {
+    paint(st);
+    const map = st.view === 'map';
+    canvas.classList.toggle('map', map);
+    $('eyeNote').hidden = map;
+    $('mapNote').hidden = !map;
+    $('thetaNote').hidden = !st.marks;
+    const deg = CAMERA.centerTheta(st) * 180 / Math.PI;
+    $('outTheta').textContent = (deg < 1 && deg > 0 ? FMT.sig3(deg) : deg.toFixed(1)) + '°';
+    $('outFov').textContent = (st.fov >= 10 ? st.fov.toFixed(0) : FMT.sig3(st.fov)) + '°';
+    $('teleNote').hidden = st.fov >= CAMERA.FOV_EYE;
+  });
+  APP.set({});
+})();
+</script>
+<script>
+// 스펙트럼 계산. 성분 순서: CMB, COB, CIB
+const SPEC = {
+  NAMES: ['CMB', 'COB', 'CIB'],
+  // 검은 바탕에서 색각 이상에도 구분되는지 검사한 색(빨강·파랑·주황, 모든 쌍 통과)
+  COLORS: ['#a84444', '#4f86d9', '#c2841a'],
+  VIS: [380e-9, 750e-9],
+
+  // 정지 상태의 ln(λI_λ) = ln(νI_ν) [W m⁻² sr⁻¹]
+  lnRest(comp, lambda) {
+    if (comp === 0) return Math.log(lambda) + LUT.lnPlanck(lambda, CONST.T0);
+    const v = LUT.lnEbl(lambda);
+    return v === -Infinity ? v : v + LUT.lnWeight(lambda, comp === 2);
+  },
+  // 관측되는 νI_ν = D⁴ × 정지 νI_ν(Dλ). log10
+  log10(comp, lambda, D) {
+    return 4 * Math.log10(D) + SPEC.lnRest(comp, D * lambda) / Math.LN10;
+  },
+
+  // 정지 파장 a~b의 에너지 ∫ λI_λ d(ln λ)
+  energy(comp, a, b, n) {
+    const la = Math.log(a), step = (Math.log(b) - la) / n;
+    let s = 0;
+    for (let i = 0; i <= n; i++) {
+      const v = Math.exp(SPEC.lnRest(comp, Math.exp(la + step * i)));
+      s += v * (i === 0 || i === n ? 0.5 : 1);
+    }
+    return s * step;
+  },
+  // 켜진 성분의 전체 에너지 중 가시광 비율. D배는 분자·분모에서 지워지므로 정지 파장으로 계산한다.
+  total: [null, null, null],
+  visibleFraction(D, comps) {
+    let vis = 0, all = 0;
+    for (let c = 0; c < 3; c++) {
+      if (!comps[c]) continue;
+      if (SPEC.total[c] === null) SPEC.total[c] = SPEC.energy(c, c === 0 ? 1e-5 : 1.01e-7, 1, 4000);
+      all += SPEC.total[c];
+      vis += SPEC.energy(c, SPEC.VIS[0] * D, SPEC.VIS[1] * D, 200);
+    }
+    return all > 0 ? vis / all : 0;
+  },
+};
+
+FMT.length = m => {
+  for (const [u, name] of [[1, 'm'], [1e-2, 'cm'], [1e-3, 'mm'], [1e-6, 'µm'], [1e-9, 'nm']])
+    if (m >= u * 0.9995) return `${FMT.sig3(m / u)} ${name}`;
+  return `${FMT.sig3(m / 1e-12)} pm`;
+};
+FMT.percent = x => x === 0 ? '0%' : x < 1e-4 ? `${FMT.sig3(x * 100)}%` : `${Number((x * 100).toPrecision(3))}%`;
+
+// 그래프 좌표: 가로 log10 λ[m], 세로 log10 νI_ν
+const PLOT = {
+  X: [-10, -1], Y_MIN: -12,
+  // 세로 끝은 3자릿수 단위로 올려 γ를 움직일 때 눈금이 덜 흔들리게 한다
+  yMax: D => Math.max(-3, Math.ceil((4 * Math.log10(D) - 6 + 1.2) / 3) * 3),
+  curve(comp, D, n = 300) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const x = PLOT.X[0] + (PLOT.X[1] - PLOT.X[0]) * i / n;
+      pts.push([x, SPEC.log10(comp, 10 ** x, D)]);
+    }
+    return pts;
+  },
+};
+
+if (document.getElementById('spectrum')) (function initSpectrum() {
+  const cv = $('spectrum'), ctx = cv.getContext('2d'), tip = $('specTip'), panel = $('pSpectrum');
+  const M = { l: 40, r: 10, t: 12, b: 34 };
+  let hover = null;
+
+  const rest = [0, 1, 2].map(c => PLOT.curve(c, 1));   // 정지 곡선은 변하지 않는다
+
+  function draw(st) {
+    if (!panel.open || cv.clientWidth === 0) return;
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const D = PHYS.doppler(st.gamma, 0), top = PLOT.yMax(D), pw = W - M.l - M.r, ph = H - M.t - M.b;
+    const X = x => M.l + (x - PLOT.X[0]) / (PLOT.X[1] - PLOT.X[0]) * pw;
+    const Y = y => M.t + (top - y) / (top - PLOT.Y_MIN) * ph;
+
+    // 가시광 띠
+    const a = X(Math.log10(SPEC.VIS[0])), b = X(Math.log10(SPEC.VIS[1]));
+    const grad = ctx.createLinearGradient(a, 0, b, 0);
+    ['#6a3dc8', '#3d6bd8', '#3db56a', '#d8cf4a', '#d8873d', '#c83d3d'].forEach((c, i) => grad.addColorStop(i / 5, c));
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = grad;
+    ctx.fillRect(a, M.t, b - a, ph);
+    ctx.globalAlpha = 1;
+
+    // 눈금
+    ctx.font = '11px "Pretendard Variable", "Malgun Gothic", sans-serif';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.1)';
+    ctx.fillStyle = 'rgba(255,255,255,.62)';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    const stepY = top - PLOT.Y_MIN > 15 ? 6 : 3;
+    for (let y = PLOT.Y_MIN; y <= top; y += stepY) {
+      ctx.beginPath(); ctx.moveTo(M.l, Y(y)); ctx.lineTo(W - M.r, Y(y)); ctx.stroke();
+      ctx.fillText('10' + FMT.sup(y), M.l - 5, Y(y));
+    }
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+    for (const [x, s] of [[-9, '1 nm'], [-6, '1 µm'], [-3, '1 mm']]) {
+      ctx.beginPath(); ctx.moveTo(X(x), M.t); ctx.lineTo(X(x), M.t + ph); ctx.stroke();
+      ctx.fillText(s, X(x), M.t + ph + 4);
+    }
+    ctx.fillText('파장', M.l + pw / 2, M.t + ph + 18);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(M.l, M.t, pw, ph); ctx.clip();
+    const line = (pts, color, width, dash, alpha) => {
+      ctx.beginPath();
+      let pen = false;
+      for (const [x, y] of pts) {
+        if (!(y > PLOT.Y_MIN - 3)) { pen = false; continue; }
+        if (pen) ctx.lineTo(X(x), Y(y)); else ctx.moveTo(X(x), Y(y));
+        pen = true;
+      }
+      ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+      ctx.stroke();
+      ctx.globalAlpha = 1; ctx.setLineDash([]);
+    };
+    const now = [0, 1, 2].map(c => st.comps[c] ? PLOT.curve(c, D) : null);
+    now.forEach((p, c) => p && line(rest[c], SPEC.COLORS[c], 1.5, [3, 3], 0.75));
+    now.forEach((p, c) => p && line(p, SPEC.COLORS[c], 2, [], 1));
+
+    // 봉우리에 이름표. 글자는 흰색, 정체는 곁의 색 점으로
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    let last = null;   // 바로 왼쪽 이름표와 겹치면 오른쪽으로 민다 (왼쪽부터 COB, CIB, CMB)
+    [1, 2, 0].forEach(c => {
+      const p = now[c];
+      if (!p) return;
+      const peak = p.reduce((m, q) => q[1] > m[1] ? q : m);
+      if (peak[0] <= PLOT.X[0] + 0.05) return;
+      const w = ctx.measureText(SPEC.NAMES[c]).width + 10;
+      let lx = Math.min(W - M.r - w, Math.max(M.l + 2, X(peak[0]) - w / 2)), ly = Math.max(M.t + 10, Y(peak[1]) - 6);
+      if (last && Math.abs(last.y - ly) < 14 && lx < last.r) lx = Math.min(W - M.r - w, last.r);
+      last = { r: lx + w + 4, y: ly };
+      ctx.fillStyle = SPEC.COLORS[c];
+      ctx.beginPath(); ctx.arc(lx + 3, ly - 4, 3, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.fillText(SPEC.NAMES[c], lx + 9, ly);
+    });
+    if (hover !== null) {
+      ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hover, M.t); ctx.lineTo(hover, M.t + ph); ctx.stroke();
+    }
+    ctx.restore();
+
+    if (hover === null) { tip.hidden = true; return; }
+    const lam = 10 ** (PLOT.X[0] + (hover - M.l) / pw * (PLOT.X[1] - PLOT.X[0]));
+    tip.replaceChildren();
+    const row = (text, color) => {
+      const el = document.createElement('div');
+      if (color) { const i = document.createElement('i'); i.style.background = color; el.append(i); }
+      el.append(text);
+      tip.append(el);
+    };
+    row(FMT.length(lam));
+    now.forEach((p, c) => {
+      if (!p) return;
+      const v = SPEC.log10(c, lam, D);
+      row(`${SPEC.NAMES[c]} ${v > -30 ? FMT.sig3(10 ** v) : '거의 0'}`, SPEC.COLORS[c]);
+    });
+    tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, hover > W / 2 ? hover - tip.offsetWidth - 8 : hover + 8)) + 'px';
+  }
+
+  cv.addEventListener('pointermove', e => {
+    const x = e.offsetX;
+    hover = x >= M.l && x <= cv.clientWidth - M.r ? x : null;
+    draw(APP.state);
+  });
+  cv.addEventListener('pointerleave', () => { hover = null; draw(APP.state); });
+  panel.addEventListener('toggle', () => APP.set({}));
+  new ResizeObserver(() => draw(APP.state)).observe(cv);
+
+  // 수치 표
+  const body = $('specRows');
+  APP.listeners.push(st => {
+    draw(st);
+    if (!panel.open) return;
+    const rows = [['정면 0°', 0], ['옆 90°', Math.PI / 2], ['후면 180°', Math.PI]];
+    if (st.view === 'eye') rows.splice(1, 0, ['화면 중심', CAMERA.centerTheta(st)]);
+    body.replaceChildren(...rows.map(([name, th]) => {
+      const T = PHYS.temperature(st.gamma, th), tr = document.createElement('tr');
+      for (const s of [name, FMT.sig3(PHYS.doppler(st.gamma, th)), FMT.sig3(T) + ' K', FMT.length(PHYS.lambdaMax(T))]) {
+        const td = document.createElement('td');
+        td.textContent = s;
+        tr.append(td);
+      }
+      return tr;
+    }));
+    $('specGamma').textContent = FMT.gamma(st.gamma);
+    $('specBeta').textContent = FMT.beta(st.gamma);
+    $('specVis').textContent = st.comps.some(Boolean) ? FMT.percent(SPEC.visibleFraction(PHYS.doppler(st.gamma, 0), st.comps)) : '–';
+  });
+})();
+</script>
+<script>
+// 1g 가속 재생. 신속도 φ를 일정한 빠르기로 늘린다(고유가속도가 일정한 것과 같다).
+const PLAY = {
+  SECONDS: 20,
+  PHI_MAX: Math.acosh(CONST.GAMMA_MAX),
+  // dt초 뒤의 γ. 탭을 떠났다 오면 dt가 커지므로 0.1초로 자른다.
+  advance(gamma, dt) {
+    const phi = Math.acosh(gamma) + PLAY.PHI_MAX * Math.min(dt, 0.1) / PLAY.SECONDS;
+    return phi >= PLAY.PHI_MAX - 1e-12 ? CONST.GAMMA_MAX : Math.cosh(phi);
+  },
+};
+
+if (document.getElementById('play')) (function initPlay() {
+  let last = 0;
+  function frame(now) {
+    const s = APP.state;
+    if (!s.playing) return;
+    const gamma = PLAY.advance(s.gamma, (now - last) / 1000);
+    last = now;
+    APP.set({ gamma, playing: gamma < CONST.GAMMA_MAX });
+    requestAnimationFrame(frame);
+  }
+  window.togglePlay = () => {
+    const s = APP.state;
+    if (s.playing) { APP.set({ playing: false }); return; }
+    // 끝까지 간 상태에서 누르면 처음부터
+    APP.set({ playing: true, played: true, gamma: s.gamma >= CONST.GAMMA_MAX ? 1 : s.gamma });
+    last = performance.now();
+    requestAnimationFrame(frame);
+  };
+  $('play').addEventListener('click', window.togglePlay);
+  APP.listeners.push(({ playing, played, gamma }) => {
+    $('play').textContent = playing ? '❚❚ 정지' : '▶ 재생';
+    $('tauNote').hidden = !played;
+    $('outTau').textContent = PHYS.rocket(gamma).tauYr.toFixed(2);
+  });
+  APP.set({});
+})();
+</script>
+<script>
+// 상세 패널: 밝기, 광행차, 로켓, 방사선
+const PANEL = {
+  // 유효숫자 1자리의 대략적인 시간
+  roughTime(sec) {
+    if (!Number.isFinite(sec)) return '도달하지 않음';
+    const one = v => FMT.plain(Number(v.toPrecision(1)));
+    for (const [u, name] of [[365.25 * 86400, '년'], [86400, '일'], [3600, '시간'], [60, '분']])
+      if (Number((sec / u).toPrecision(1)) >= 1) return `약 ${one(sec / u)}${name}`;
+    return sec >= 1 ? `약 ${one(sec)}초` : '1초 미만';
+  },
+  // 선량률은 자릿수로만 표시한다
+  order: x => x > 0 ? `~10${FMT.sup(Math.round(Math.log10(x)))}` : '0',
+  energy(mev) {
+    if (mev === 0) return '0';
+    for (const [u, name] of [[1e6, 'TeV'], [1e3, 'GeV'], [1, 'MeV'], [1e-3, 'keV']])
+      if (mev >= u * 0.9995) return `${FMT.sig3(mev / u)} ${name}`;
+    return `${FMT.sig3(mev * 1e6)} eV`;
+  },
+  // 질량비는 너무 커서 숫자로 담지 못할 수 있어 log10으로 다룬다
+  ratio(log10) {
+    if (log10 < 300) return FMT.sig3(10 ** log10);
+    return log10 < 1e5 ? `10${FMT.sup(Math.round(log10))}` : `10의 ${FMT.sig3(log10)} 제곱`;
+  },
+  log10Ratio: (g, ve) => Math.acosh(g) / ve / Math.LN10,
+  // 밝기 막대: log10 휘도 −6 ~ 11
+  gauge: Y => Math.max(0, Math.min(1, (Math.log10(Math.max(Y, 1e-30)) + 6) / 17)),
+};
+// 과학적 표기가 필요할 만큼 크지 않으면 그대로
+FMT.plain = x => x >= 1e4 ? FMT.sig3(x) : String(x);
+
+if (document.getElementById('pBright')) (function initPanels() {
+  // 열려 있는 패널만 갱신하고, 열리는 순간 한 번 갱신한다
+  function panel(id, update) {
+    const el = $(id);
+    APP.listeners.push(st => { if (el.open) update(st); });
+    el.addEventListener('toggle', () => { if (el.open) update(APP.state); });
+  }
+
+  panel('pBright', ({ gamma, comps }) => {
+    const f = VISION.front(gamma, activeRows(comps));
+    $('brY').textContent = `${FMT.sig3(f.Y)} cd/m²`;
+    $('brSun').textContent = `${FMT.sig3(f.Y / CONST.L_SUN)}배`;
+    $('brStage').textContent = f.name;
+    $('brStage').className = ['', '', 'glare', 'danger'][f.level];
+    $('brRisk').textContent = ['낮음', '낮음', '주의: 똑바로 보기 힘듦', '위험: 망막 손상 가능'][f.level];
+    $('brMark').style.left = PANEL.gauge(f.Y) * 100 + '%';
+  });
+
+  // 광행차: 왼쪽 정지, 오른쪽 현재. 가운데가 진행 방향, 테두리가 뒤(180°)인 방위각 그림
+  const cv = $('aberr'), ctx = cv.getContext('2d');
+  let restImage = null;   // 정지 격자는 변하지 않으므로 한 번만 그려 둔다
+  function drawGrid(st) {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      restImage = null;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const R = Math.min(W / 4 - 6, H / 2 - 4);
+    if (restImage) ctx.drawImage(restImage, 0, 0, W, H);
+    [1, st.gamma].forEach((g, side) => {
+      if (side === 0 && restImage) return;
+      const cx = W / 4 + side * W / 2, cy = H / 2, deg = Math.PI / 180;
+      const path = (n, dir) => {
+        let pr = null;
+        for (let i = 0; i <= n; i++) {
+          const v = dir(i / n), rho = Math.hypot(v[0], v[1]);
+          const r = PHYS.aberrate(g, Math.atan2(rho, v[2])) / Math.PI * R;
+          const x = cx + (rho > 1e-9 ? v[0] / rho * r : 0), y = cy - (rho > 1e-9 ? v[1] / rho * r : 0);
+          // 정반대 방향(테두리)을 지나며 건너뛰는 선은 잇지 않는다
+          if (pr && Math.hypot(x - pr[0], y - pr[1]) < R * 0.5) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          pr = [x, y];
+        }
+      };
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,.28)';
+      ctx.beginPath();   // 선을 모두 모아 한 번에 긋는다
+      for (let lat = -75; lat <= 75; lat += 15)
+        path(144, t => { const l = (t * 360 - 180) * deg, c = Math.cos(lat * deg); return [c * Math.sin(l), Math.sin(lat * deg), c * Math.cos(l)]; });
+      for (let lon = 0; lon < 360; lon += 15)
+        path(72, t => { const b = (t * 180 - 90) * deg, c = Math.cos(b); return [c * Math.sin(lon * deg), Math.sin(b), c * Math.cos(lon * deg)]; });
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.5)';
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+      // 정지 하늘의 옆(90°)이 지금 있는 자리
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.beginPath(); ctx.arc(cx, cy, PHYS.aberrate(g, Math.PI / 2) / Math.PI * R, 0, 7); ctx.stroke();
+      if (side === 0) {
+        restImage = document.createElement('canvas');
+        restImage.width = cv.width;
+        restImage.height = cv.height;
+        restImage.getContext('2d').drawImage(cv, 0, 0);
+      }
+    });
+    $('abHalf').textContent = FMT.sig3(PHYS.aberrate(st.gamma, Math.PI / 2) * 180 / Math.PI) + '°';
+  }
+  panel('pAberr', drawGrid);
+  new ResizeObserver(() => { if ($('pAberr').open) drawGrid(APP.state); }).observe(cv);
+
+  // 로켓: 마지막에 고친 칸을 기준으로 다른 칸을 구한다
+  const ve = $('rkVe'), mr = $('rkRatio');
+  let base = 've', veVal = 1, logRatio = 1;
+  function rocket({ gamma }) {
+    const r = PHYS.rocket(gamma), phi = r.phi;
+    let msg = '';
+    if (base === 've') {
+      logRatio = PANEL.log10Ratio(gamma, veVal);
+      if (document.activeElement !== mr) mr.value = PANEL.ratio(logRatio);
+    } else {
+      veVal = phi === 0 ? 0 : phi / (logRatio * Math.LN10);
+      if (veVal > 1) msg = `배기 속력이 빛보다 빨라야 해서 불가능해요. 질량비가 적어도 ${PANEL.ratio(PANEL.log10Ratio(gamma, 1))}이어야 해요.`;
+      if (document.activeElement !== ve) ve.value = veVal > 1 ? '불가능' : FMT.sig3(veVal);
+    }
+    ve.classList.toggle('given', base === 've');
+    mr.classList.toggle('given', base === 'ratio');
+    $('rkMsg').textContent = msg;
+    $('rkGamma').textContent = FMT.gamma(gamma);
+    $('rkTau').textContent = FMT.sig3(r.tauYr) + '년';
+    $('rkT').textContent = FMT.sig3(r.tYr) + '년';
+    $('rkD').textContent = FMT.sig3(r.dLy) + '광년';
+  }
+  panel('pRocket', rocket);
+  function edit(el, kind, ok, apply, err) {
+    el.addEventListener('focus', () => el.select());
+    el.addEventListener('input', () => {
+      const v = parseGamma(el.value);
+      if (v === null || !ok(v)) { $('rkMsg').textContent = err; return; }
+      base = kind;
+      apply(v);
+      rocket(APP.state);
+    });
+    // 잘못된 값이나 계산으로 채워지는 칸은 마지막 값으로 되돌린다
+    el.addEventListener('blur', () => {
+      if (base === kind) el.value = kind === 've' ? FMT.gamma(veVal) : PANEL.ratio(logRatio);
+      rocket(APP.state);
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+  }
+  edit(ve, 've', v => v > 0 && v <= 1, v => { veVal = v; }, '배기 속력은 0보다 크고 1(빛의 속력) 이하여야 해요.');
+  edit(mr, 'ratio', v => v > 1, v => { logRatio = Math.log10(v); }, '질량비는 1보다 커야 해요.');
+
+  panel('pRad', ({ gamma }) => {
+    const r = PHYS.radiation(gamma);
+    $('rdE').textContent = PANEL.energy(r.mev);
+    $('rdFlux').textContent = `${FMT.sig3(r.fluxCm2)} cm⁻²s⁻¹`;
+    $('rdP').textContent = `${FMT.sig3(r.power)} W/m²`;
+    $('rdDose').textContent = `${PANEL.order(r.svPerHour)} Sv/h`;
+    $('rdTime').textContent = PANEL.roughTime(4.5 / r.svPerHour * 3600);
+  });
+  APP.set({});
+})();
+</script>
+<script>
+// 탐구 모드. 발문은 PRD 2-4의 문구 그대로 쓴다. 정답·해설·답안 입력란은 두지 않는다.
+const QUEST = {
+  PROMPTS: [
+    'γ를 얼마까지 올려야 정면 하늘이 처음으로 맨눈에 보이기 시작할까?',
+    '하늘이 보이기 시작할 때 그 빛의 정체는 CMB일까, 다른 배경복사일까? 언제 CMB가 주인공이 될까?',
+    'CMB를 눈으로 보는 순간, 그 밝기를 눈이 견딜 수 있을까?',
+    '결국 우주배경복사를 맨눈으로 보는 것은 가능할까?',
+  ],
+  move: (i, step) => Math.max(0, Math.min(QUEST.PROMPTS.length - 1, i + step)),
+};
+
+if (document.getElementById('quest')) (function initQuest() {
+  // 모드를 바꿔도 보던 발문(prompt)은 그대로 둔다. 새로고침하면 처음으로 돌아간다.
+  for (const b of document.querySelectorAll('[data-mode]'))
+    b.addEventListener('click', () => {
+      APP.set({ mode: b.dataset.mode });
+      if (b.dataset.mode === 'quest') setSidebar(true);   // 접혀 있으면 발문이 안 보인다
+    });
+  $('questPrev').addEventListener('click', () => APP.set({ prompt: QUEST.move(APP.state.prompt, -1) }));
+  $('questNext').addEventListener('click', () => APP.set({ prompt: QUEST.move(APP.state.prompt, 1) }));
+  APP.listeners.push(({ mode, prompt }) => {
+    for (const b of document.querySelectorAll('[data-mode]'))
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    $('quest').hidden = mode !== 'quest';
+    $('questCount').textContent = `탐구 ${prompt + 1} / ${QUEST.PROMPTS.length}`;
+    if ($('questText').textContent !== QUEST.PROMPTS[prompt]) $('questText').textContent = QUEST.PROMPTS[prompt];
+    $('questPrev').disabled = prompt === 0;
+    $('questNext').disabled = prompt === QUEST.PROMPTS.length - 1;
+  });
+  APP.set({});
+})();
+</script>
+<script>
+// 단축키, 도움말, UI 자동 숨김
+(function initUi() {
+  const help = $('help');
+  let byMouse = false;
+  $('helpOpen').addEventListener('click', e => { byMouse = e.detail > 0; help.showModal(); });
+  // 닫으면 초점이 '?'로 돌아온다. 마우스로 열었다면 초점을 남기지 않는다.
+  help.addEventListener('close', () => { if (byMouse) $('helpOpen').blur(); });
+  $('helpClose').addEventListener('click', () => help.close());
+  help.addEventListener('click', e => { if (e.target === help) help.close(); });   // 바깥을 누르면 닫기
+
+  // 마우스로 누른 단추에는 초점을 남기지 않는다. 남으면 Space와 Tab이 단축키 대신 그 단추에 쓰인다.
+  document.addEventListener('click', e => {
+    const el = document.activeElement;
+    if (e.detail > 0 && el && el.matches('button, summary, input[type=checkbox]') && !help.open) el.blur();
+  });
+  const onControl = () => document.activeElement.matches('button, summary, a, input[type=checkbox], input[type=text]')
+    || document.activeElement.matches('input[type=range]:focus-visible');
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || help.open) return;
+    if (e.target.matches('input[type=text]')) return;
+    const s = APP.state;
+    // code를 쓰므로 한글 입력 상태에서도 동작한다
+    // 슬라이더에서는 Space가 하는 일이 없으므로 재생에 쓴다
+    if (e.code === 'Space' && (!onControl() || e.target.matches('input[type=range]'))) { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'KeyH') APP.set({ marks: !s.marks });
+    else if (e.code === 'KeyM') APP.set({ view: s.view === 'eye' ? 'map' : 'eye' });
+    else if (e.code === 'KeyE') APP.set({ exposure: s.exposure === 'real' ? 'auto' : 'real' });
+    // 키보드로 단추 사이를 옮겨 다니는 중에는 Tab을 가로채지 않는다(Shift+Tab으로 시작)
+    else if (e.code === 'Tab' && !e.shiftKey && !onControl()) {
+      e.preventDefault();
+      setSidebar(document.body.classList.contains('side-closed'));
+    }
+  });
+
+  // 마우스가 3초 멈추면 조작 바와 사이드바를 숨긴다. 요약 바는 남긴다.
+  const IDLE_MS = 3000, PANELS = 'header, #controls, aside, #sideToggle';
+  let timer = 0, pressed = false;
+  let lx = -1, ly = -1;   // 마지막 마우스 위치
+  const overPanel = () => { const el = lx < 0 ? null : document.elementFromPoint(lx, ly); return el && el.closest(PANELS); };
+  const inUse = () => pressed || help.open
+    || overPanel()          // 패널을 읽거나 만지는 중
+    || document.activeElement !== document.body && document.activeElement.matches('input[type=text], :focus-visible');
+  function hide() {
+    if (inUse()) timer = setTimeout(hide, IDLE_MS);
+    else document.body.classList.add('ui-hidden');
+  }
+  function wake() {
+    document.body.classList.remove('ui-hidden');
+    clearTimeout(timer);
+    timer = setTimeout(hide, IDLE_MS);
+  }
+  // 화면이 바뀌면 멈춘 마우스에도 pointermove가 올 수 있어 실제로 움직였는지 확인한다
+  window.addEventListener('pointermove', e => {
+    if (e.clientX === lx && e.clientY === ly) return;
+    lx = e.clientX;
+    ly = e.clientY;
+    wake();
+  });
+  window.addEventListener('pointerdown', () => { pressed = true; wake(); }, true);
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { pressed = false; wake(); }, true);
+  for (const t of ['keydown', 'wheel', 'focusin']) window.addEventListener(t, wake, { capture: true, passive: true });
+  window.addEventListener('blur', () => { pressed = false; });
+  wake();
+})();
+</script>
+</body>
+</html>
